@@ -13,7 +13,7 @@ app.add_middleware(
 )
 
 # ✅ PUT YOUR NGROK LINK HERE (BASE URL ONLY)
-COLAB_URL = "https://7a9aab889813.ngrok-free.app"
+COLAB_URL = "https://c3e90f22f128.ngrok-free.app"
 
 @app.get("/")
 def health():
