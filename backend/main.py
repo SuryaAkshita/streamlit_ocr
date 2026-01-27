@@ -12,8 +12,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ✅ PUT YOUR NGROK LINK HERE (BASE URL ONLY)
-COLAB_URL = "https://c3e90f22f128.ngrok-free.app"
+import json
+
+def load_config():
+    with open("config.json", "r") as f:
+        return json.load(f)
+
+CONFIG = load_config()
+COLAB_URL = CONFIG["COLAB_URL"]
 
 @app.get("/")
 def health():
