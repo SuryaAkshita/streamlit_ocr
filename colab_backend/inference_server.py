@@ -2,6 +2,17 @@ import os, io, gc, json, time, re
 from datetime import datetime
 from queue import Queue
 from threading import Thread
+import logging
+import sys
+
+# Configure logging
+log_level = os.getenv("LOG_LEVEL", "INFO")
+logging.basicConfig(
+    level=getattr(logging, log_level),
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[logging.StreamHandler(sys.stdout)]
+)
+logger = logging.getLogger(__name__)
 
 import torch
 from PIL import Image
@@ -45,28 +56,33 @@ torch.backends.cudnn.allow_tf32 = True
 # --------------------------------------------------
 # LOAD MODEL ONCE
 # --------------------------------------------------
-print("Loading tokenizer...")
-tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH, trust_remote_code=True)
+try:
+    print("Loading tokenizer...")
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH, trust_remote_code=True)
+    print("✓ Tokenizer loaded")
 
-print("Loading model...")
-quantization_config = BitsAndBytesConfig(
-    load_in_4bit=True,
-    bnb_4bit_compute_dtype=torch.bfloat16,
-    bnb_4bit_use_double_quant=True,
-    bnb_4bit_quant_type="nf4"
-)
+    print("Loading model...")
+    quantization_config = BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_compute_dtype=torch.bfloat16,
+        bnb_4bit_use_double_quant=True,
+        bnb_4bit_quant_type="nf4"
+    )
 
-model = AutoModel.from_pretrained(
-    MODEL_PATH,
-    trust_remote_code=True,
-    torch_dtype=DTYPE,
-    quantization_config=quantization_config,
-    device_map="auto",
-    low_cpu_mem_usage=True,
-    use_flash_attn=False
-).eval()
+    model = AutoModel.from_pretrained(
+        MODEL_PATH,
+        trust_remote_code=True,
+        torch_dtype=DTYPE,
+        quantization_config=quantization_config,
+        device_map="auto",
+        low_cpu_mem_usage=True,
+        use_flash_attn=False
+    ).eval()
 
-print("Model loaded.")
+    print("✓ Model loaded successfully")
+except Exception as e:
+    print(f"✗ Failed to load model: {e}")
+    raise RuntimeError(f"Model initialization failed: {e}")
 
 # --------------------------------------------------
 # UTILS (UNCHANGED)
@@ -133,16 +149,22 @@ app = FastAPI()
 
 @app.get("/")
 def health():
+    logger.debug("Health check requested")
     return {"status": "ok"}
 
 @app.post("/extract_pdf")
 async def extract_pdf(file: UploadFile = File(...)):
+    logger.info(f"Processing PDF: {file.filename}")
     try:
         pdf_bytes = await file.read()
+        logger.debug(f"PDF size: {len(pdf_bytes)} bytes")
+        
         images = convert_from_bytes(pdf_bytes, dpi=200)
+        logger.info(f"Converted PDF to {len(images)} page(s)")
 
         pages = []
         for idx, img in enumerate(images, start=1):
+            logger.debug(f"Processing page {idx}")
             pixels = load_image(img).to(DEVICE, DTYPE)
             resp = internvl_chat(pixels, "Extract structured JSON")
             parsed, ok = try_parse_json_strict(resp)
@@ -152,6 +174,7 @@ async def extract_pdf(file: UploadFile = File(...)):
                 "data": parsed if ok else resp
             })
 
+        logger.info(f"✓ Successfully extracted data from {len(pages)} page(s)")
         return {
             "document": {
                 "file_name": file.filename,
@@ -162,7 +185,11 @@ async def extract_pdf(file: UploadFile = File(...)):
         }
 
     except Exception as e:
+        logger.error(f"Extraction error: {e}")
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 if __name__ == "__main__":
-    uvicorn.run("inference_server:app", host="0.0.0.0", port=8000)
+    port = int(os.getenv("INFERENCE_PORT", "8000"))
+    host = os.getenv("INFERENCE_HOST", "0.0.0.0")
+    logger.info(f"Starting inference service on {host}:{port}")
+    uvicorn.run("inference_server:app", host=host, port=port)

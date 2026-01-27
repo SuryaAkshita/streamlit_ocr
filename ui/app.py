@@ -1,9 +1,10 @@
 import streamlit as st
 import requests
 import json
+import os
 from datetime import datetime
 
-FASTAPI_URL = "http://127.0.0.1:8001/run-ocr"
+FASTAPI_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8001/run-ocr")
 
 # ---------------------------
 # ✅ PAGE CONFIG
